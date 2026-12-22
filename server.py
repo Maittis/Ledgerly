@@ -11,20 +11,39 @@ app.config['MAX_CONTENT_LENGTH']=16384
 base=Path(__file__).resolve().parent
 path=os.getenv('LEDGER_DB',str(base/'ledger.sqlite'))
 os.umask(0o077)
+url=os.getenv('DATABASE_URL')
+if os.getenv('RENDER') and not url:
+    raise RuntimeError('Render requires persistent PostgreSQL storage')
+if url:
+    from postgres import Store, psycopg
+    conflicts=(sqlite3.IntegrityError,psycopg.IntegrityError)
+else:
+    conflicts=(sqlite3.IntegrityError,)
+
 def connect():
+    if url:return Store(url)
     c=sqlite3.connect(path,timeout=10)
     c.row_factory=sqlite3.Row
     return c
 
 with connect() as c:
-    c.executescript("""
+    if url:c.initialize()
+    else:c.executescript("""
     CREATE TABLE IF NOT EXISTS businesses(id INTEGER PRIMARY KEY,name TEXT UNIQUE,note TEXT);
     CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT UNIQUE COLLATE NOCASE,pw TEXT,b INTEGER,active INTEGER DEFAULT 1);
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,u INTEGER,expires INTEGER);
     CREATE TABLE IF NOT EXISTS records(id INTEGER PRIMARY KEY,b INTEGER,k INTEGER,u INTEGER,data TEXT,created TEXT DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS failures(ip TEXT,t INTEGER);
     """)
+    if url and not c.execute("select id from users where b is null").fetchone():
+        secret=os.environ.get('OWNER_PASSWORD','').strip()
+        if not 12<=len(secret)<=128:raise RuntimeError('Set OWNER_PASSWORD for first startup')
+        c.execute("insert into users(name,pw) values('owner',?)",(generate_password_hash(secret),))
 c.close()
+
+@app.get('/healthz')
+def health():
+    return {'ok':True}
 
 @app.teardown_request
 def close(error):
@@ -61,15 +80,15 @@ def api(op):
             q('delete from failures where t<?',(now-300,))
             q('delete from sessions where expires<?',(now,))
             ip=request.remote_addr
-            if q('select count(*) from failures where ip=?',(ip,)).fetchone()[0]>=15:abort(429)
-            u=q('select * from users where name=? and active=1',(field('name'),)).fetchone()
+            if q('select count(*) as attempts from failures where ip=?',(ip,)).fetchone()['attempts']>=15:abort(429)
+            u=q('select * from users where lower(name)=lower(?) and active=1',(field('name'),)).fetchone()
             if not u or not check_password_hash(u['pw'],field('password',128)):
                 q('insert into failures values(?,?)',(ip,now))
                 return {},401
             token=secrets.token_urlsafe(32)
             q('insert into sessions values(?,?,?)',(token,u['id'],now+28800))
             r=app.json.response({})
-            r.set_cookie('ledger',token,httponly=True,samesite='Strict',secure=os.getenv('HTTPS')=='1')
+            r.set_cookie('ledger',token,httponly=True,samesite='Strict',secure=bool(os.getenv('RENDER')) or os.getenv('HTTPS')=='1')
             return r
         q('BEGIN' if op=='state' else 'BEGIN IMMEDIATE')
         u=q('select users.* from users join sessions on users.id=sessions.u where token=? and expires>? and active=1',(token,now)).fetchone()
@@ -93,7 +112,7 @@ def api(op):
             note=field('note')
             if note not in ['Pharmacy','Auto spares','Bus transport','General']:abort(400)
             try:q('insert into businesses(name,note) values(?,?)',(field('name'),note))
-            except sqlite3.IntegrityError:abort(409)
+            except conflicts:abort(409)
             return {}
         target=d.get('b')
         if type(target)!=int or (b and b!=target) or not q('select id from businesses where id=?',(target,)).fetchone():abort(403)
@@ -122,7 +141,7 @@ def api(op):
                     k=6
                 else:
                     if type(d.get('cash'))!=int or not 0<=d['cash']<=9999999999999:abort(400)
-                    ids=[r[0] for r in q("select id from records where b=? and k in (2,6) and json_extract(data,'$.date')=? order by id",(target,day))]
+                    ids=[r['id'] for r in q("select id from records where b=? and k in (2,6) and json_extract(data,'$.date')=? order by id",(target,day))]
                     if ids!=d.get('ids'):abort(409)
                     data=dict(date=day,status='Pending',submitted=clock(),cash=d['cash'],note=str(d.get('note',''))[:100])
                     k=5
@@ -130,7 +149,7 @@ def api(op):
                 if k==5 and x:q('delete from records where id=?',(x['id'],))
         elif op=='staff':
             try:q('insert into users(name,pw,b) values(?,?,?)',(field('name'),password(),target))
-            except sqlite3.IntegrityError:abort(409)
+            except conflicts:abort(409)
         elif op=='toggle':
             q('update users set active=1-active where id=? and b=?',(d['id'],target))
             q('delete from sessions where u in (select id from users where id=? and b=?)',(d['id'],target))
@@ -173,7 +192,8 @@ if __name__=='__main__':
             c.execute("insert into users(name,pw) values('owner',?) on conflict(name) do update set pw=excluded.pw",(generate_password_hash(p),))
             c.execute('delete from sessions where u in (select id from users where b is null)')
     elif 'backup' in sys.argv:
+        if url:sys.exit('Use pg_dump for PostgreSQL backups')
         with connect() as c,sqlite3.connect('backup-'+str(time.time_ns())+'.sqlite') as dest:c.backup(dest)
     else:
-        print('Ledgerly at http://127.0.0.1:8080',flush=True)
-        serve(app,host='127.0.0.1',port=8080)
+        serve(app,host='0.0.0.0' if os.getenv('RENDER') else '127.0.0.1',
+              port=int(os.getenv('PORT','8080')))

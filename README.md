@@ -46,3 +46,13 @@ Open Reports. Pick a day, a Monday–Sunday week, a calendar month or a custom r
 For a pharmacy or parts shop, use Receive stock for opening quantities and deliveries. Record purchases separately as expenses. Match product names and batch or part numbers exactly when recording sales. Always enter quantities. Remaining units are cumulative through the report end date. Negative balances flag missing stock history. Expiry alerts cover the next 30 days from report end. Parts are ranked by units sold. For bus services enter one revenue transaction per trip, including registration and passenger count. Mark fuel purchases as Fuel expenses with matching registration.
 
 Submit one closing per business per day in Zambia time. Use Close day, count physical cash and add notes. The closing locks financial entries and receipts. Owners can approve pending reports or return a day for correction. Resubmission replaces the previous closing. Missing means a past day with a transaction or stock receipt but no submission. Late means submitted after that calendar day. Select Daily for a specific day without activity. No automatic closing or external notifications are configured.
+
+## Hosting on Render with Supabase
+
+Use the Render Blueprint in render.yaml and a dedicated free Supabase PostgreSQL project. Check that both accounts show a zero price before provisioning. Free services may sleep or pause. No paid services are required by this configuration.
+
+In Render, set DATABASE_URL to the Supabase Session pooler connection URI on port 5432. URL-encode any special characters in the password. Use a dedicated database role with permission to create the ledgerly schema, or pre-create that private schema with the role as owner. Keep it out of exposed API schemas. The app requires TLS and stores records in the ledgerly schema. Use session mode because connections configure a session search path.
+
+Set OWNER_PASSWORD to a unique secret of 12–128 characters for the first start. Sign in as owner and change the password in the app. Remove the bootstrap value from Render after successful initialization. Restarting does not overwrite the owner password. Keep both secrets out of Git, chats and screenshots.
+
+Render sets PORT and RENDER automatically. The app refuses to fall back to temporary SQLite storage on Render. The /healthz route checks HTTP availability. Verify the database by signing in. This is a fresh installation. Existing SQLite files are not migrated. For PostgreSQL, make encrypted backups with pg_dump of the ledgerly schema and test restoration separately.
