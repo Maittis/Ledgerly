@@ -5,9 +5,9 @@ from pathlib import Path
 from flask import Flask, request, g, abort, send_file
 from werkzeug.security import generate_password_hash, check_password_hash
 from waitress import serve
-import controls, pyotp
+import controls, pyotp, retail
 
-app=Flask(__name__,static_folder=None)
+app=Flask(__name__,static_folder='assets')
 app.config['MAX_CONTENT_LENGTH']=16384
 base=Path(__file__).resolve().parent
 path=os.getenv('LEDGER_DB',str(base/'ledger.sqlite'))
@@ -45,6 +45,10 @@ with connect() as c:
         controls.snapshot(c.execute,clock()[:10])
 c.close()
 
+@app.errorhandler(422)
+def invalid(error):
+    return {'message':error.description if error.description!=type(error).description else 'Check opening cash and explain any difference.'},422
+
 @app.get('/healthz')
 def health():
     return {'ok':True}
@@ -55,7 +59,7 @@ def close(error):
 
 @app.after_request
 def headers(r):
-    r.headers.update({'Cache-Control':'no-store','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+    r.headers.update({'Cache-Control':'no-store','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
     return r
 
 @app.get('/')
@@ -177,7 +181,7 @@ def api(op):
             q('delete from sessions where u=?',(u['id'],))
             return {}
         if op=='state':
-            db=[[],[dict(x) for x in q('select * from businesses where ? is null or id=?',(b,b))],[],[],[],[],[],[]]
+            db=[[],[dict(x) for x in q('select * from businesses where ? is null or id=?',(b,b))],[],[],[],[],[],[],[],[]]
             for x in q('select r.*,users.name author from records r join users on users.id=r.u where ? is null or r.b=? order by r.id desc',(b,b)):
                 db[x['k']].append(dict(json.loads(x['data']),id=x['id'],b=x['b'],author=x['author'],created=x['created']))
             return dict(db=db,threshold=threshold,mfa=enabled,name=u['name'],b=b,staff=[] if b else [dict(x) for x in q('select id,name,b,active from users where b is not null')])
@@ -197,12 +201,15 @@ def api(op):
         def unlocked(day):
             x=closing(day)
             if x and json.loads(x['data'])['status']!='Returned':abort(423)
+        if op in ('product','restock','checkout','collect','cancel'):
+            return retail.handle(q,target,uid,b is None,op,d,clock()[:10],unlocked,log)
         if op=='decide':
             row=q('select * from records where id=? and b=? and k=7',(d.get('id'),target)).fetchone()
             if not row:abort(409)
             data=json.loads(row['data'])
             unlocked(data['date'])
             if d.get('approve') is True:
+                if data['type']=='Revenue':retail.check_movement(q,target,data,data.get('qty',0))
                 data.update(approvedBy=u['name'],approvedAt=clock())
                 q('update records set k=2,data=? where id=?',(json.dumps(data),row['id']))
                 log('Transaction approved',target,record=row['id'],details=data)
@@ -267,6 +274,7 @@ def api(op):
                 if data['date']>clock()[:10] or data['payment'] not in ['Cash','Mobile money','Card','Bank','Credit']:abort(400)
                 if b and (data['date']<clock()[:10] or (data['type']=='Expense' and data['amount']>=threshold)):
                     k=7
+            if k==2 and data['type']=='Revenue':retail.check_movement(q,target,data,data['qty'])
             if k==3:data['done']=False
             log({2:'Transaction recorded',3:'Task created',4:'Contact created',7:'Transaction awaiting approval'}[k],target,details=data if k in (2,7) else {'name':data['name']})
             q('insert into records(b,k,u,data) values(?,?,?,?)',(target,k,u['id'],json.dumps(data)))
@@ -280,6 +288,9 @@ def api(op):
                 q('update records set data=? where id=?',(json.dumps(data),x['id']))
             elif op=='void' and x['k'] in (2,3,4,6):
                 if x['k'] in (2,6):unlocked(json.loads(x['data'])['date'])
+                old=json.loads(x['data'])
+                if old.get('sale'):abort(409)
+                if x['k']==6:retail.check_movement(q,target,old,old['qty'])
                 log('Record removed',target,record=x['id'],originalUser=x['u'],kind=x['k'],reason=field('reason'),details=json.loads(x['data']) if x['k'] in (2,6) else {})
                 q('delete from records where id=?',(x['id'],))
             else:abort(400)

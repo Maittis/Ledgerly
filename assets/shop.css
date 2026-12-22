@@ -1,0 +1,19 @@
+.shop{margin-top:20px;min-width:0;overflow-wrap:anywhere}
+.shop.paper>button{margin-top:12px}
+.register{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(330px,1fr);gap:18px;align-items:start}
+#cart{position:sticky;top:14px;max-height:90vh;overflow:auto}
+.sku{border-bottom:1px solid var(--l);padding:16px 0;break-inside:avoid}
+.sku small{display:block;margin:7px 0}
+.sku .spread,.shop .controls{flex-wrap:wrap}
+.sku .controls{margin-top:12px}
+.sku strong{overflow-wrap:anywhere}
+.sku b,.total b{font-variant-numeric:tabular-nums}
+.sku input{width:66px;text-align:center;padding:8px}
+.total{font-size:18px;margin:18px 0;flex-wrap:wrap}
+.pay{width:100%;justify-content:center}
+#notice{color:#5545be}
+.find input{flex:1}
+#reader{width:100%;border-radius:12px}
+#printing{display:none}
+@media(max-width:1040px){.register{grid-template-columns:1fr}#cart{position:static;max-height:none}.register #items{max-height:40vh;overflow:auto}}
+@media print{body:has(#printing)>:not(#printing){display:none!important}#printing{display:block;width:72mm;max-width:100%;margin:auto;color:black;font-size:12px}#printing p,#printing small{color:black}#printing .total{font-size:15px}}

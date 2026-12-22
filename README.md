@@ -73,3 +73,14 @@ Under Owner controls → Backups, download the current operational data plus aud
     python server.py
 
 Recovery refuses to overwrite a file. Reset staff passwords and configure authenticators again. Hosted database disaster recovery requires a separate off-site copy. Test locally with python check_controls.py. The standalone demo retains the earlier functionality.
+
+## Retail checkout
+
+1. Select one business. As owner, open Inventory → Add product. Set the price, low stock threshold and a barcode or SKU. A product uses its name and reference to link to earlier receipts. Use a distinct SKU for each batch. Give each medicine batch its actual expiry date. For general businesses select Stock item or Service. Bus routes act as services with one fare per passenger.
+2. Choose Receive for deliveries. Check opening quantities first to avoid entering the same stock twice. Enter supplier expenses separately. Stock on hand includes reserved units. Available stock subtracts unpaid reservations.
+3. Open Point of sale. Search, use a keyboard scanner followed by Enter, or select Scan and allow camera access. Scanning on this page adds one item. Scan in Inventory to look up the item. The ZXing scanner runs locally. If camera access fails, type the SKU. The mobile basket is below the product list.
+4. Checkout accepts cash, mobile money, card or bank. Confirm payment externally before recording it. Cash defaults to exact tender and calculates change. Ledgerly records each line in revenue and the closing on the payment date. Never re-enter a POS sale as a manual transaction.
+5. Choose Invoice for unpaid orders. Enter a reference and due date. Avoid patient details. An invoice reserves units without recording revenue. Use Invoices & receipts → View / print → Collect payment for full settlement. Outstanding invoices stay reserved until paid or cancelled. Partial payments are unsupported. Reports show current invoice status for invoices issued in the selected period.
+6. Print or save the document as PDF from the browser. Only owners can cancel with a reason. Paid sales can only be reversed when the original payment day is unlocked. Cancellation reverses all linked lines and releases units. Handle actual refunds separately. These are ordinary commercial documents and do not implement ZRA Smart Invoice fiscalization.
+
+Run python check_shop.py and python check_controls.py from this directory for local regression checks. The signed-in interface requires the assets folder. The barcode reader bundles @zxing/browser 0.1.5 and @zxing/library with license notices in assets.
