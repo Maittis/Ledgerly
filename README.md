@@ -56,3 +56,20 @@ In Render, set DATABASE_URL to the Supabase Session pooler connection URI on por
 Set OWNER_PASSWORD to a unique secret of 12–128 characters for the first start. Sign in as owner and change the password in the app. Remove the bootstrap value from Render after successful initialization. Restarting does not overwrite the owner password. Keep both secrets out of Git, chats and screenshots.
 
 Render sets PORT and RENDER automatically. The app refuses to fall back to temporary SQLite storage on Render. The /healthz route checks HTTP availability. Verify the database by signing in. This is a fresh installation. Existing SQLite files are not migrated. For PostgreSQL, make encrypted backups with pg_dump of the ledgerly schema and test restoration separately.
+
+## Cash and access controls
+
+Use Reports → Daily → Close day. Enter the opening float and counted cash. Expected cash is opening cash plus cash revenue less cash expenses. Other payment methods and unclassified historical payments are excluded. Explain any difference before submitting. Older closings remain unchanged. This version reconciles one till per business per calendar day. It does not account for cash drops or transfers automatically.
+
+Staff transactions dated before today in Zambia and staff expenses of K1,000 or more go to the owner. Change the threshold in Owner controls. Pending items do not affect totals and prevent closing until approved or rejected. The owner records transactions directly. Removal and rejection require a reason. The audit trail starts at installation and records successful sign-ins, browser information, business changes and approval decisions. Database administrators still control the database.
+
+Use Two-step login to enter a setup key in a time-based authenticator app. Save the one-time recovery code privately. With your password, it disables the second factor and ends other sessions. To reset a staff password go to Staff access. The second factor stays enabled. An owner who forgets the password needs a trusted administrator with server access to run server.py init against the correct database.
+
+Under Owner controls → Backups, download the current operational data plus audit history or a daily snapshot. Snapshots are in the same database, initially at installation and subsequently before the first business record change each active day. Seven are retained. Snapshots exclude audit history. All JSON copies exclude passwords, authenticator secrets and sessions. Store current exports encrypted off-site. To recover a trusted export offline, unset DATABASE_URL and RENDER and run the following in an isolated copy of this project.
+
+    python recover.py export.json recovered.sqlite
+    export LEDGER_DB="$PWD/recovered.sqlite"
+    python server.py init
+    python server.py
+
+Recovery refuses to overwrite a file. Reset staff passwords and configure authenticators again. Hosted database disaster recovery requires a separate off-site copy. Test locally with python check_controls.py. The standalone demo retains the earlier functionality.
