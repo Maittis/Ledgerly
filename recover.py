@@ -9,6 +9,8 @@ from werkzeug.security import generate_password_hash
 
 def populate(db,data):
     disabled=generate_password_hash(secrets.token_urlsafe(48))
+    for row in data.get('business_types',[]):
+        db.execute('insert into business_types(id,name) values(:id,:name)',row)
     for row in data["businesses"]:
         db.execute("insert into businesses values(:id,:name,:note)", row)
     for row in data["users"]:

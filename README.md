@@ -104,3 +104,5 @@ In Operations, owners can customize receipt text, give separate business dashboa
 Tickets reserve one seat by registration, travel date and departure time. Release only when the seat can be booked again. Trip reports use manually entered fares and costs. Warranty, return, compatibility and pharmacy checks are internal records. Keep clinical data outside Ledgerly.
 
 Under Owner controls, Backups can restore a snapshot to a downloadable SQLite file. Store this unencrypted copy securely. Use a separate offline installation with LEDGER_DB pointing at the file and run python server.py init to create a local password. Reissue staff passwords locally as needed. Credentials and sessions are excluded. Live PostgreSQL data remains unchanged.
+
+Owners can save reusable types under Businesses → Add business type or inside Add business. Custom types use General tools and support tracked stock and services.

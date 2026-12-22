@@ -84,7 +84,7 @@ lucide.createIcons({icons});\``);if(typeof document>"u")throw new Error("`create
 const $=s=>document.querySelector(s),ico=n=>'<i data-lucide="'+n+'"></i>',icons=()=>lucide.createIcons(),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),money=n=>(n<0?'−K ':'K ')+(Math.abs(n)/100).toLocaleString('en-ZM',{minimumFractionDigits:2,maximumFractionDigits:2}),key='Ledgerly-ZMW1',pages=['Overview','Businesses','Transactions','Tasks','Contacts'],symbols=['layout-dashboard','building-2','arrow-left-right','square-check-big','users'],colors=[['#edeaff','#6251da','triangle'],['#dff6ed','#138562','leaf'],['#fff0df','#d97825','coffee'],['#e3efff','#3575bc','store']]
 const znow=()=>new Date(new Date().toLocaleString('en-US',{timeZone:'Africa/Lusaka'}))
 let now=znow(),iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'),day=n=>iso(new Date(now.getFullYear(),now.getMonth(),now.getDate()+n)),month=n=>iso(new Date(now.getFullYear(),now.getMonth()+n,1)).slice(0,7),scope=0,page=0,span=6
-const biz=b=>db[1].find(x=>x.id==b),rows=k=>db[k].filter(x=>!scope||(k==1?x.id:x.b)==scope),logo=(i,s)=>{let [a,c,n]=colors[i%4];return '<span class="logo" style="--bg:'+a+';--fg:'+c+'">'+ico(s||n)+'</span>'},badge=b=>logo(db[1].indexOf(biz(b))),action=(name,fn,cls='flat link')=>'<button class="'+cls+'" onclick="'+fn+'">'+name+'</button>',opts=(arr,val)=>arr.map(([v,n])=>'<option value="'+v+'" '+(v==val?'selected':'')+'>'+esc(n)+'</option>').join(''),businessOptions=()=>db[1].map(x=>[x.id,x.name])
+const biz=b=>db[1].find(x=>x.id==b),rows=k=>db[k].filter(x=>!scope||(k==1?x.id:x.b)==scope),logo=(i,s)=>{let [a,c,n]=colors[i%4];return '<span class="logo" style="--bg:'+a+';--fg:'+c+'">'+ico(s||n)+'</span>'},badge=b=>logo(db[1].indexOf(biz(b))),action=(name,fn,cls='flat link')=>'<button class="'+cls+'" onclick="'+fn+'">'+name+'</button>',opts=(arr,val)=>arr.map(([v,n])=>'<option value="'+esc(v)+'" '+(v==val?'selected':'')+'>'+esc(n)+'</option>').join(''),businessOptions=()=>db[1].map(x=>[x.id,x.name])
 function go(p,s=scope){if(+s!==scope)resetShop();page=me.b&&p==1?0:p;scope=me.b||+s;render()}
 function total(b,i){let a=[0,0];for(let x of db[2])if((!b||x.b==b)&&x.date.startsWith(month(i)))a[+(x.type=='Expense')]+=x.amount;return [...a,a[0]-a[1]]}
 const series=(b,end=0)=>Array.from({length:span},(_,i)=>total(b,i-span+1+end)),sum=a=>[0,1,2].map(i=>a.reduce((s,x)=>s+x[i],0))
@@ -137,7 +137,7 @@ function bind(op,extra={}){
  if(d.cash!==undefined)d.cash=Math.round(+d.cash*100)
  if(op=='stock')d.qty=+d.qty
  if(d.amount)d.amount=Math.round(+d.amount*100)
- if(op=="entry"&&d.detail!==undefined)d.note=profiles[biz(d.b).note].slice(1).map((n,i)=>d[['detail','qty','other'][i]]?n+' · '+d[['detail','qty','other'][i]]:'').filter(Boolean).join(' / ')
+ if(op=="entry"&&d.detail!==undefined)d.note=profiles[profileKey(biz(d.b).note)].slice(1).map((n,i)=>d[['detail','qty','other'][i]]?n+' · '+d[['detail','qty','other'][i]]:'').filter(Boolean).join(' / ')
  f.querySelector('button').disabled=true
  try{let result=await api(op,{...d,...extra});modal.close()
  if(result.secret)return setupFactor(result.secret)
@@ -193,8 +193,41 @@ async function access(id){
 }
 function choose(){show('Add new',names.map((n,k)=>!k||me.b&&k==1?'':action(ico(symbols[k])+'Add '+n,'edit('+k+')')).join('')+(me.b?'':action('Add staff','edit(5)')))}
 function fields(){
- let p=profiles[biz(+$('[name=b]').value).note]
+ let p=profiles[profileKey(biz(+$('[name=b]').value).note)]
  $('#details').innerHTML='<label>Payment method<select name=payment><option>Cash</option><option>Mobile money</option><option>MTN MoMo</option><option>Airtel Money</option><option>Zamtel Money</option><option>Card</option><option>Bank</option><option>Credit</option></select></label>'+(p[1]=='Bus registration'?'<label>Category<select name=category><option>General</option><option>Fuel</option></select></label>':'')+input(p[0],'name')+input(p[1],'detail','text','maxlength=60')+(p[2]?input(p[2],'qty','number','min=0 step=1')+input(p[3],'other',p[3]=='Expiry date'?'date':'text',''):'')
+}
+const profileKey=name=>types.includes(name)?name:'General'
+function addType(fromBusiness=false){
+ if(me.b)return
+ let draft=fromBusiness?$('dialog [name=name]').value:''
+ let selected=fromBusiness?$('dialog [name=note]').value:''
+ show('Add business type',form('<label>Type name<input name=name required maxlength=60 placeholder="e.g. Restaurant"></label><p>Custom types use General tools for stock, services and reports.</p>','Save type'))
+ let f=$('dialog form')
+ function reopen(value){
+  edit(1)
+  $('dialog [name=name]').value=draft
+  $('dialog [name=note]').value=value
+ }
+ if(fromBusiness){
+  modal.insertAdjacentHTML('beforeend',action('Back to business','void 0','link'))
+  modal.lastElementChild.onclick=()=>reopen(selected)
+ }
+ f.onsubmit=async e=>{
+  e.preventDefault()
+  let save=f.querySelector('button')
+  save.disabled=true
+  try{
+   let result=await api('businessType',{name:f.elements.name.value})
+   if(!f.isConnected)return
+   modal.close()
+   await sync(true)
+   if(!me||me.b||modal.open)return
+   if(fromBusiness)reopen(result.name)
+   else show('Business type saved','<p>'+esc(result.name)+' is now available when you add a business.</p>'+action('Add business','void 0','primary'))
+   if(!fromBusiness)$('dialog button.primary').onclick=()=>reopen(result.name)
+  }catch(err){f.querySelector('[role=alert]').textContent=err.message}
+  finally{save.disabled=false}
+ }
 }
 function edit(k,id){
  if(id&&k==1)return go(0,id)
@@ -206,10 +239,10 @@ function edit(k,id){
  }
  if(k!=1&&!db[1].length)return edit(1)
  let select='<label>Business<select name=b '+(k==2?'onchange="fields()"':'')+'>'+opts(businessOptions(),scope)+'</select></label>'
- let body=k==1?input('Business name','name')+'<label>Business type<select name=note>'+opts(types.map(n=>[n,n]))+'</select></label>':select+(k==5?user+pass+'<p>Share these credentials privately. Staff can change their password after signing in.</p>':k==2?'<label>Type<select name=type><option>Revenue</option><option>Expense</option></select></label>'+input('Total amount (ZMW)','amount','number','required min=.01 step=.01 max=999999999 inputmode=decimal')+'<div id=details></div>':input(k==3?'Task':'Contact name','name')+input('Details','note','text',''))
+ let body=k==1?input('Business name','name')+'<label>Business type<select name=note>'+opts([...types,...me.customTypes].map(n=>[n,n]))+'</select></label>':select+(k==5?user+pass+'<p>Share these credentials privately. Staff can change their password after signing in.</p>':k==2?'<label>Type<select name=type><option>Revenue</option><option>Expense</option></select></label>'+input('Total amount (ZMW)','amount','number','required min=.01 step=.01 max=999999999 inputmode=decimal')+'<div id=details></div>':input(k==3?'Task':'Contact name','name')+input('Details','note','text',''))
  if(k==2||k==3)body+=input(k==2?'Date':'Due date','date','date','required value="'+day(0)+'"')
  if(k==2&&me.b)body+='<p>Earlier dates and expenses from '+money(me.threshold)+' require owner approval.</p>'
- show('Add '+(names[k]||'staff member'),form(body))
+ show('Add '+(names[k]||'staff member'),form(body)+(k===1?action('+ Add business type','addType(true)','link'):''))
  if(k==2)fields()
  bind(k==1?'business':k==5?'staff':'entry',{k})
 }
@@ -269,7 +302,7 @@ function auditDetail(i){
  show(esc(x.event),'<p>'+esc(x.actor)+' · '+x.stamp+'</p><p>'+esc(x.device)+'</p><pre>'+esc(content)+'</pre>'+action('Back','historyPanel('+(historyData.events[0].id+1)+')'))
 }
 function operations(){
- if(!scope||biz(scope).note=='General')return ''
+ if(!scope||profileKey(biz(scope).note)=='General')return ''
  let type=biz(scope).note, trips=type=='Bus transport'
  let entries=rows(2).filter(x=>x.type=='Revenue'&&x.date.slice(0,7)>=month(1-span)&&x.date.slice(0,7)<=month(0))
  let count=entries.reduce((n,x)=>n+(x.qty||0),0)

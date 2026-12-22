@@ -80,6 +80,11 @@ def headers(r):
 @app.get('/')
 def home():return send_file(base/'index.html')
 
+BUILTIN_TYPES=('Pharmacy','Auto spares','Bus transport','General')
+
+def custom_types(q):
+    return [x['name'] for x in q('select name from business_types order by name')]
+
 def field(key,n=100):
     v=request.json.get(key)
     if not isinstance(v,str) or not 0<len(v.strip())<=n:abort(400)
@@ -203,12 +208,21 @@ def api(op):
             for x in q('select r.*,users.name author from records r join users on users.id=r.u where ? is null or r.b=? order by r.id desc',(b,b)):
                 if not management.visible(role,uid,x['k'],json.loads(x['data'])):continue
                 db[x['k']].append(dict(json.loads(x['data']),id=x['id'],b=x['b'],author=x['author'],created=x['created']))
-            return dict(db=db,uid=uid,role=role,threshold=threshold,mfa=enabled,name=u['name'],b=b,staff=[] if b else [dict(x) for x in q('select id,name,b,active from users where b is not null')])
+            return dict(db=db,customTypes=[] if b else custom_types(q),uid=uid,role=role,threshold=threshold,mfa=enabled,name=u['name'],b=b,staff=[] if b else [dict(x) for x in q('select id,name,b,active from users where b is not null')])
         controls.snapshot(q,clock()[:10])
-        if op in ('business','staff','toggle','void') and b:abort(403)
+        if op in ('businessType','business','staff','toggle','void') and b:abort(403)
+        if op=='businessType':
+            name=' '.join(field('name').split())
+            if len(name)>60 or not any(c.isalnum() for c in name):
+                abort(422,description='Use a type name with a letter or number and up to 60 characters.')
+            if name.casefold() in {n.casefold() for n in (*BUILTIN_TYPES,*custom_types(q))}:
+                abort(422,description='That business type already exists. Choose it from the list.')
+            q('insert into business_types(name) values(?)',(name,))
+            log('Business type created',name=name)
+            return dict(name=name)
         if op=='business':
             note=field('note')
-            if note not in ['Pharmacy','Auto spares','Bus transport','General']:abort(400)
+            if note not in BUILTIN_TYPES and note not in custom_types(q):abort(400)
             log('Business created',name=field('name'),industry=note)
             try:q('insert into businesses(name,note) values(?,?)',(field('name'),note))
             except conflicts:abort(409)

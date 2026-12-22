@@ -4,6 +4,7 @@ from flask import abort
 
 def setup(c,pg):
     key='serial' if pg else 'integer'
+    c.execute(f'create table if not exists business_types(id {key} primary key,name text unique not null)')
     c.execute(f'create table if not exists audit(id {key} primary key,stamp text,actor text,b integer,event text,details text,device text)')
     c.execute('create table if not exists snapshots(day text primary key,payload text)')
     c.execute('create table if not exists settings(id integer primary key,threshold bigint)')
@@ -21,7 +22,7 @@ def setup(c,pg):
 def snapshot(q,day):
     if day and q('select day from snapshots where day=?',(day,)).fetchone():return
     content={'currency':'ZMW','format':1}
-    for table in ['businesses','users','records','settings']+([] if day else ['audit']):
+    for table in ['business_types','businesses','users','records','settings']+([] if day else ['audit']):
         cols='id,name,b,active' if table=='users' else '*'
         content[table]=[dict(r) for r in q(f'select {cols} from {table} order by id')]
     if not day:return content

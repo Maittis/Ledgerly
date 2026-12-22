@@ -90,7 +90,7 @@ function workPage(){
   const trips=work.filter(x=>x.kind==='Trip result'&&x.due.slice(0,7)===today().slice(0,7))
   extra=box('Trip results · '+today().slice(0,7),'<p>From trip records only. Record actual payments in Transactions.</p>'+['name','ref'].map(key=>'<h3>'+(key==='name'?'Routes':'Drivers')+'</h3>'+(group(trips,x=>x[key]).map(([name,a])=>item(name,a.length+' trips · '+sumBy(a,x=>x.units)+' passengers · Net '+money(sumBy(a,x=>x.amount-x.cost)))).join('')||emptyMsg)).join(''))
  }
- return branchSettings()+box(kind+' operations',workKinds[kind].map(k=>{
+ return branchSettings()+box(kind+' operations',workKinds[profileKey(kind)].map(k=>{
   let a=work.filter(t=>t.kind==k)
   return item(k,a.filter(x=>!x.finished).length+' open',me.role=='Viewer'?'':btn('+ Add',"workForm('"+k+"')"))
  }).join(''))+box('Work register','<input type=search aria-label="Search work" placeholder="Search records and references" oninput="filterWork(this.value)"><div id=workRows>'+ (work.map(t=>item(t.kind+' #'+t.id+' · '+t.name,workText(t),btn('View','workDetail('+t.id+')'))).join('')||emptyMsg)+'</div>')+extra
@@ -246,6 +246,7 @@ function answerQuestion(){
  $('#answer').textContent=scores[0][0]?scores[0][1]:'Ask about sales, profit, cash shortages, stock, fuel, unpaid invoices or the forecast.'
 }
 function headerTools(){
+ if(page===1&&admin())return btn('Add business type','addType()')+action('Add business','edit(1)','primary')
  if(page>=9)return page==12?btn('Notifications','notifyMe()'):''
  if(page>=6)return retailHeader()
  if(me.role=='Viewer')return ''

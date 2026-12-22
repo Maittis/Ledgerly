@@ -68,7 +68,7 @@ def handle(q,b,uid,owner,op,d,today,unlocked,log):
         pid=number('id')
         prior=products.get(pid)
         if pid and not prior:abort(404)
-        tracked=industry in ('Pharmacy','Auto spares') or (industry=='General' and d.get('tracked') is True)
+        tracked=industry in ('Pharmacy','Auto spares') or (industry!='Bus transport' and d.get('tracked') is True)
         item=dict(name=string('name',True),detail=string('detail',tracked),barcode=string('barcode',True),
                   other=string('other'),price=number('price',1),low=number('low'),tracked=tracked,
                   expiry=checked_date('expiry') if industry=='Pharmacy' else '')

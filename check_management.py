@@ -65,3 +65,14 @@ api(owner,'reward',b=3,customer='A',expected=10,note='Gift')
 api(owner,'reward',422,b=3,customer='A',expected=10,note='Gift')
 assert len(api(owner,'state')['db'][17])==1 and not api(staff,'state')['db'][17]
 print('Reward checks passed')
+api(staff,'businessType',403,name='Staff type')
+api(owner,'businessType',422,name='PHARMACY')
+api(owner,'businessType',name='  Food   & Drinks  ')
+api(owner,'businessType',422,name='food & drinks')
+assert api(owner,'state')['customTypes']==['Food & Drinks']
+assert api(staff,'state')['customTypes']==[]
+api(owner,'business',name='Cafe',note='Food & Drinks')
+pid=api(owner,'product',b=4,id=0,name='Tea',barcode='02',price=800,low=1,tracked=True,detail='Bag')['id']
+assert next(x for x in api(owner,'state')['db'][8] if x['id']==pid)['tracked']
+assert api(owner,'backup',current='fictional-test-only')['business_types'][0]['name']=='Food & Drinks'
+print('Owner business type checks passed')
