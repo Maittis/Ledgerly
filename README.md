@@ -94,3 +94,13 @@ Enter advances, salary payments and deductions as records of payments already ma
 Alerts work while the app is open. Email and WhatsApp drafts share an alert count only and require manual sending. Insights provides local report search, a four-week trend with missing days counted as zero, and optional summaries on browsers with a ready built-in language model.
 
 Install through the browser over HTTPS. Sign-in requires a connection. An already-open till can save eligible sales without customer details on this device during an outage. Review unposted sales before closing. Reconnect with the same account today to retry, and confirm receipts before re-entering anything. Clearing browser data loses pending drafts. Use trusted devices.
+
+## Collections, branches and rewards
+
+Collect payment defaults to the outstanding amount. Enter a smaller amount for an instalment. Receipts are allocated to invoice lines in order. Each payment enters revenue on its payment date. Stock remains reserved until settlement. Cancelling reverses all linked postings and requires every payment date to be unlocked. Check the customer's exact reference before printing a statement or issuing a reward.
+
+In Operations, owners can customize receipt text, give separate business dashboards the same group name for monthly Insights, and enable stamps per branch. Each paid customer document earns one stamp, including historical ones. Ten stamps record one manual reward. Cancelled sales lose their stamp. Use distinct customer references. The owner handles delivery and stock separately.
+
+Tickets reserve one seat by registration, travel date and departure time. Release only when the seat can be booked again. Trip reports use manually entered fares and costs. Warranty, return, compatibility and pharmacy checks are internal records. Keep clinical data outside Ledgerly.
+
+Under Owner controls, Backups can restore a snapshot to a downloadable SQLite file. Store this unencrypted copy securely. Use a separate offline installation with LEDGER_DB pointing at the file and run python server.py init to create a local password. Reissue staff passwords locally as needed. Credentials and sessions are excluded. Live PostgreSQL data remains unchanged.

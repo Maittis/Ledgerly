@@ -132,8 +132,9 @@ def handle(q,b,uid,owner,op,d,today,unlocked,log):
         if op=='cancel':
             if not owner:abort(403)
             require(doc['status'] in ('Paid','Open'),'Already cancelled.')
-            if doc['status']=='Paid':
-                unlocked(doc['paid'])
+            if doc.get('transactions'):
+                for part in doc.get('payments',[doc]):
+                    unlocked(part['paid'])
                 for tx in doc['transactions']:
                     q('delete from records where b=? and k=2 and id=?',(b,tx))
             doc.update(status='Cancelled',cancelled=today,reason=string('reason',True))
@@ -148,12 +149,30 @@ def handle(q,b,uid,owner,op,d,today,unlocked,log):
             require(not p['tracked'] or p['available']>=0,'Resolve the stock shortage before collecting payment.')
     payment=string('payment',True)
     require(payment in ('Cash','Mobile money','Bank','Card','MTN MoMo','Airtel Money','Zamtel Money'),'Choose a payment method.')
-    tender=number('tender') if payment=='Cash' and d.get('tender') is not None else doc['amount']
-    require(tender>=doc['amount'],'Cash received is below the total.')
-    doc.update(status='Paid',paid=today,payment=payment,tender=tender,transactions=[],cashier=uid)
+    previous=sum(p['amount'] for p in doc.get('payments',[]))
+    balance=doc['amount']-previous
+    amount=balance
+    if op=='collect':
+        require(d.get('expected',doc['amount'])==balance,'Balance changed. Refresh before collecting.')
+        amount=d.get('instalment',balance)
+        require(type(amount)==int and 0<amount<=balance,'Check the payment amount.')
+    tender=d.get('tender') if payment=='Cash' and d.get('tender') is not None else amount
+    require(type(tender)==int and amount<=tender<=99999999900,'Check cash received.')
+    final=amount==balance
+    doc.setdefault('transactions',[])
+    if doc['invoice']:
+        doc.setdefault('payments',[]).append(dict(amount=amount,paid=today,payment=payment,tender=tender,cashier=uid))
+    if final:
+        doc.update(status='Paid',paid=today,payment=payment,tender=tender,cashier=uid)
+    # Allocate payments in line order. Move reserved units only once at settlement.
+    offset=0
     for item in doc['lines']:
-        tx=dict(name=item['name'],date=today,detail=item['detail'],qty=item['qty'],payment=payment,
-                amount=item['qty']*item['price'],type='Revenue',other=item['expiry'] or item['other'],
+        cost=item['qty']*item['price']
+        portion=max(0,min(offset+cost,previous+amount)-max(offset,previous))
+        offset+=cost
+        if not portion and not final:continue
+        tx=dict(name=item['name'],date=today,detail=item['detail'],qty=item['qty'] if final else 0,payment=payment,
+                amount=portion,type='Revenue',other=item['expiry'] or item['other'],
                 category='POS',sale=rid,note='Receipt #'+str(rid)+' · '+item['barcode'])
         doc['transactions'].append(add(2,tx))
     update(rid,doc)

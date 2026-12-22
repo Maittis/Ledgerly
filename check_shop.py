@@ -43,7 +43,15 @@ if __name__=='__main__':
     invoice=api(staff,'checkout',**dict(sale,ref='b',payment='Invoice',customer='Test',due=day))['id']
     api(staff,'checkout',422,**dict(sale,ref='c'))
     api(staff,'cancel',403,b=1,id=invoice,reason='test')
-    api(staff,'collect',b=1,id=invoice,payment='Mobile money')
+    partial=dict(b=1,id=invoice,payment='Cash',instalment=750,expected=2250)
+    api(staff,'collect',**partial)
+    api(staff,'collect',422,**partial)
+    api(staff,'collect',422,**dict(partial,expected=1500,instalment=1501))
+    entries=[x for x in api(owner,'state')['db'][2] if x.get('sale')==invoice]
+    assert [(x['qty'],x['amount']) for x in entries]==[(0,750)]
+    api(staff,'collect',b=1,id=invoice,payment='Mobile money',expected=1500)
+    entries=[x for x in api(owner,'state')['db'][2] if x.get('sale')==invoice]
+    assert sum(x['qty'] for x in entries)==3 and sum(x['amount'] for x in entries)==2250
     api(staff,'collect',422,b=1,id=invoice,payment='Mobile money')
     api(owner,'cancel',b=1,id=invoice,reason='Refund')
     db=api(staff,'state')['db']

@@ -49,6 +49,12 @@ with tempfile.TemporaryDirectory(dir='.') as temp:
  backup=post(o,'backup',current='fictional-test-only')
  assert 'pw' not in backup['users'][0] and 'sessions' not in backup
  post(u,'backup',403)
+ import base64,sqlite3
+ copy=sqlite3.connect(':memory:')
+ copy.deserialize(base64.b64decode(post(o,'backup',current='fictional-test-only',format='sqlite')['sqlite']))
+ assert copy.execute('select count(*) from records').fetchone()[0]==len(backup['records'])
+ assert copy.execute('select count(*) from sessions').fetchone()[0]==0
+ copy.close()
  import pyotp
  secret=post(u,'security',current='fictional-test-only')['secret']
  otp=pyotp.TOTP(secret).now()

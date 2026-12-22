@@ -27,15 +27,27 @@ def connect():
     c.row_factory=sqlite3.Row
     return c
 
-with connect() as c:
-    if url:c.initialize()
-    else:c.executescript("""
+SQLITE_SCHEMA="""
     CREATE TABLE IF NOT EXISTS businesses(id INTEGER PRIMARY KEY,name TEXT UNIQUE,note TEXT);
     CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT UNIQUE COLLATE NOCASE,pw TEXT,b INTEGER,active INTEGER DEFAULT 1);
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,u INTEGER,expires INTEGER);
     CREATE TABLE IF NOT EXISTS records(id INTEGER PRIMARY KEY,b INTEGER,k INTEGER,u INTEGER,data TEXT,created TEXT DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS failures(ip TEXT,t INTEGER);
-    """)
+    """
+
+def export_copy(data,format_name):
+    if format_name!='sqlite':return data
+    from recover import populate
+    with sqlite3.connect(':memory:') as copy:
+        copy.executescript(SQLITE_SCHEMA)
+        controls.setup(copy,False)
+        populate(copy,data)
+        copy.commit()
+        return dict(sqlite=controls.base64.b64encode(copy.serialize()).decode())
+
+with connect() as c:
+    if url:c.initialize()
+    else:c.executescript(SQLITE_SCHEMA)
     controls.setup(c,bool(url))
     if url and not c.execute("select id from users where b is null").fetchone():
         secret=os.environ.get('OWNER_PASSWORD','').strip()
@@ -157,10 +169,10 @@ def api(op):
         if op=='backup':
             day=d.get('day','')
             log('Downloaded backup',day=day)
-            if not day:return controls.snapshot(q,None)
+            if not day:return export_copy(controls.snapshot(q,None),d.get('format'))
             row=q('select payload from snapshots where day=?',(day,)).fetchone()
             if not row:abort(404)
-            return json.loads(controls.zlib.decompress(controls.base64.b64decode(row['payload'])))
+            return export_copy(json.loads(controls.zlib.decompress(controls.base64.b64decode(row['payload']))),d.get('format'))
         if op=='limit':
             n=d.get('limit')
             if type(n)!=int or not 1<=n<=99999999900:abort(400)
@@ -187,7 +199,7 @@ def api(op):
         management.allowed(role,op,d)
         if op=='state':
             db=[[],[dict(x) for x in q('select * from businesses where ? is null or id=?',(b,b))],[],[],[],[],[],[],[],[]]
-            db.extend([] for _ in range(6))
+            db.extend([] for _ in range(8))
             for x in q('select r.*,users.name author from records r join users on users.id=r.u where ? is null or r.b=? order by r.id desc',(b,b)):
                 if not management.visible(role,uid,x['k'],json.loads(x['data'])):continue
                 db[x['k']].append(dict(json.loads(x['data']),id=x['id'],b=x['b'],author=x['author'],created=x['created']))

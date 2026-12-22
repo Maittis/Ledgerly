@@ -98,12 +98,13 @@ function shopSubmit(op,data,parse=d=>d){
 function checkout(id=0){
  let doc=id&&db[9].find(x=>x.id==id)
  let lines=doc?doc.lines:[...basket.values()].map(x=>({product:x.id,price:x.price,qty:x.qty}))
- let amount=lines.reduce((s,x)=>s+x.price*x.qty,0)
+ let amount=doc?outstanding(doc):lines.reduce((s,x)=>s+x.price*x.qty,0)
  let methods=['Cash','Mobile money','MTN MoMo','Airtel Money','Zamtel Money','Card','Bank']
  if(!doc)methods.push('Invoice')
- show(doc?'Collect payment':'Checkout',form('<div class=value>'+money(amount)+'</div><label>Payment<select name=payment>'+opts(methods.map(x=>[x,x]))+'</select></label><div id=paymentFields></div>','Complete sale'))
+ show(doc?'Collect payment':'Checkout',form('<div class=value>'+money(amount)+'</div>'+(doc?input('Payment amount (ZMW)','instalment','number','required step=.01 min=.01 max="'+amount/100+'" value="'+amount/100+'"')+'<p>Stock stays reserved until paid in full.</p>':'')+'<label>Payment<select name=payment>'+opts(methods.map(x=>[x,x]))+'</select></label><div id=paymentFields></div>','Complete sale'))
  let f=$('dialog form')
  function update(){
+  if(doc)amount=Math.round(+f.elements.instalment.value*100)
   let payment=f.elements.payment.value,invoice=payment=='Invoice'
   $('#paymentFields').innerHTML=(doc?'<p>'+esc(doc.customer)+'</p>':input(invoice?'Customer or reference':'Customer or reference (optional)','customer','text',invoice?'required':''))+(invoice?input('Payment due','due','date','required min="'+today()+'" value="'+move(today(),7)+'"')+'<p>Stock will be reserved. Revenue is recorded on payment.</p>':payment=='Cash'?input('Cash received (ZMW)','tender','number','required step=.01 min="'+amount/100+'" value="'+amount/100+'"')+'<p id=change>Change · K 0.00</p>':'')
   f.querySelector('button.primary').textContent=invoice?'Issue invoice':doc?'Confirm payment':'Complete sale'
@@ -112,8 +113,21 @@ function checkout(id=0){
    $('#change').textContent=(diff<0?'Still due · ':'Change · ')+money(Math.abs(diff))
   }
  }
+ if(doc)f.elements.instalment.oninput=update
  f.elements.payment.onchange=update;update()
- shopSubmit(doc?'collect':'checkout',doc?{b:scope,id}:{b:scope,lines,ref:crypto.randomUUID(),actor:me.uid,offlineDay:today()},d=>({...d,tender:d.tender?Math.round(+d.tender*100):null}))
+ shopSubmit(doc?'collect':'checkout',doc?{b:scope,id,expected:outstanding(doc)}:{b:scope,lines,ref:crypto.randomUUID(),actor:me.uid,offlineDay:today()},d=>({...d,instalment:Math.round(+d.instalment*100),tender:d.tender?Math.round(+d.tender*100):null}))
+}
+function outstanding(x){
+ return x.amount-(x.payments||[]).reduce((s,p)=>s+p.amount,0)
+}
+function paymentList(x){
+ return (x.payments||[]).map(p=>'<p>'+esc(p.paid)+' · '+esc(p.payment)+' · '+money(p.amount)+(p.tender>p.amount?' · Change '+money(p.tender-p.amount):'')+'</p>').join('')
+}
+function statement(id){
+ let doc=rows(9).find(x=>x.id===id)
+ let list=rows(9).filter(x=>x.b===doc.b&&x.invoice&&x.customer===doc.customer&&x.status!=='Cancelled')
+ let due=list.reduce((s,x)=>s+(x.status==='Open'?outstanding(x):0),0)
+ show('Customer statement','<div id=slip><h2>'+esc(biz(doc.b).name)+'</h2><p>'+esc(doc.customer)+' · '+today()+'</p><strong>Outstanding '+money(due)+'</strong>'+list.map(x=>'<article class=sku>Invoice #'+x.id+' · '+x.date+' · '+money(x.amount)+paymentList(x)+'<b>'+(x.status==='Paid'?'Paid '+x.paid:'Due '+x.due+' · '+money(outstanding(x)))+'</b></article>').join('')+'</div><p>Grouped by exact customer reference. Verify before sharing.</p>'+action('Print / Save PDF','printSlip()'))
 }
 const ageBands=['Not yet due','Due today','1–30 days overdue','31–60 days overdue','61–90 days overdue','Over 90 days overdue']
 function ageBand(due,day){
@@ -122,7 +136,7 @@ function ageBand(due,day){
 }
 function documents(){
  const filters=['All','Open','Overdue',...ageBands,'Paid','Cancelled']
- return `<section class="shop paper">
+ return loyaltyPanel()+`<section class="shop paper">
  <div class="docTools">
  <input type="search" aria-label="Search documents" placeholder="Customer, # number or item" value="${esc(docQuery)}" oninput="docQuery=this.value;refreshDocs()">
  <select aria-label="Payment status" onchange="docFilter=this.value;refreshDocs()">${opts(filters.map(x=>[x,x]),docFilter)}</select>
@@ -141,7 +155,7 @@ function docResults(){
   return !term||[x.customer,x.id,...x.lines.flatMap(l=>[l.name,l.barcode])].some(v=>String(v??'').toLowerCase().includes(term))
  })
  const due=docs.filter(x=>x.status==='Open').sort((a,b)=>a.due.localeCompare(b.due))
- const total=list=>money(list.reduce((s,x)=>s+x.amount,0))
+ const total=list=>money(list.reduce((s,x)=>s+outstanding(x),0))
  const groups=ageBands.map(label=>{
   const group=due.filter(x=>ageBand(x.due,day)===label)
   return group.length?`<div class="spread controls"><span>${label} (${group.length})</span><b>${total(group)}</b></div>`:''
@@ -150,7 +164,7 @@ function docResults(){
  return `<p role="status">${docs.length} matching documents · ${due.length} unpaid · ${total(due)}</p>
  ${groups?'<div class="aging">'+groups+'</div>':''}
  ${ordered.map(x=>`<article class=sku>
- <div class=spread><strong>${x.invoice?'Invoice':'Receipt'} #${x.id} · ${esc(x.customer||'Walk-in')}</strong><b>${money(x.amount)}</b></div>
+ <div class=spread><strong>${x.invoice?'Invoice':'Receipt'} #${x.id} · ${esc(x.customer||'Walk-in')}</strong><b>${money(x.status==='Open'?outstanding(x):x.amount)}</b></div>
  <p>${x.date} · ${esc(x.author)}${x.status=='Open'?' · Due '+x.due:''}</p>
  <div class="spread controls"><span class="pill ${x.status=='Cancelled'||x.status=='Open'&&x.due<day?'red':''}">${x.status=='Open'&&x.due<day?'Overdue':x.status}</span>${action('View / print','printView('+x.id+')')}</div></article>`).join('')||'<p class=empty>No matching documents</p>'}`
 }
@@ -158,8 +172,8 @@ function printView(id){
  let x=db[9].find(t=>t.id==id)
  if(!x)return alert('Refresh Invoices & receipts to view the document.')
  let paid=x.status=='Paid',open=x.status=='Open'
- let body=`<div id=slip><h2>${esc(biz(x.b).name)}</h2><p>${paid||!x.invoice?'Receipt':'Invoice'} #${id} · ${x.status}</p><p>${x.date} · ${esc(x.author)}</p><p>${esc(x.customer||'Walk-in')}</p>${x.invoice?'<p>Invoice #'+id+' · Due '+x.due+'</p>':''}${x.lines.map(l=>`<article class=sku><strong>${esc(l.name)}</strong><small>${esc(l.detail)} · ${esc(l.barcode)}</small><div class=spread><span>${l.qty} × ${money(l.price)}</span><b>${money(l.qty*l.price)}</b></div></article>`).join('')}<div class="spread total"><strong>${open?'Due':'Total'}</strong><b>${money(x.amount)}</b></div>${paid?'<p>'+esc(x.payment)+' · '+x.paid+'</p>'+(x.payment=='Cash'?'<p>Received '+money(x.tender)+' · Change '+money(x.tender-x.amount)+'</p>':''):open?'':'<p>Cancelled · '+esc(x.reason)+'</p>'}<p>All amounts in ZMW</p></div>`
- show('Document #'+id,body+action('Print / Save PDF','printSlip()','primary')+(open?action('Collect payment','checkout('+id+')'):'')+(!me.b&&(paid||open)?action('Cancel document','cancelDoc('+id+')','red'):''))
+ let body=`<div id=slip><h2>${esc(biz(x.b).name)}</h2><p>${esc(brand(x.b).contact||'')}</p><p>${paid||!x.invoice?'Receipt':'Invoice'} #${id} · ${x.status}</p><p>${x.date} · ${esc(x.author)}</p><p>${esc(x.customer||'Walk-in')}</p>${x.invoice?'<p>Invoice #'+id+' · Due '+x.due+'</p>':''}${x.lines.map(l=>`<article class=sku><strong>${esc(l.name)}</strong><small>${esc(l.detail)} · ${esc(l.barcode)}</small><div class=spread><span>${l.qty} × ${money(l.price)}</span><b>${money(l.qty*l.price)}</b></div></article>`).join('')}<div class="spread total"><strong>Total</strong><b>${money(x.amount)}</b></div>${paymentList(x)}${open?'<p>Due '+money(outstanding(x))+'</p>':''}${paid&&x.payments?'Paid in full':paid?'<p>'+esc(x.payment)+' · '+x.paid+'</p>'+(x.payment=='Cash'?'<p>Received '+money(x.tender)+' · Change '+money(x.tender-x.amount)+'</p>':''):open?'':'<p>Cancelled · '+esc(x.reason)+'</p>'}<p>All amounts in ZMW</p><p>${esc(brand(x.b).footer||'')}</p></div>`
+ show('Document #'+id,body+action('Print / Save PDF','printSlip()','primary')+(x.invoice?action('Statement','statement('+id+')'):'')+(open?action('Collect payment','checkout('+id+')'):'')+(!me.b&&(paid||open)?action('Cancel document','cancelDoc('+id+')','red'):''))
 }
 function cancelDoc(id){
  show('Cancel #'+id,form('<p>This releases reserved stock or reverses the linked sale. Record any actual refund separately in your payment system.</p>'+reason(),'Confirm cancellation'))

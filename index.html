@@ -147,8 +147,8 @@ function bind(op,extra={}){
  }
  if(op=='backup'){
  let link=document.createElement('a')
- link.href=URL.createObjectURL(new Blob([JSON.stringify(result)],{type:'application/json'}))
- link.download='Ledgerly-'+(d.day||today()+'-current')+'.json'
+ link.href=URL.createObjectURL(new Blob([result.sqlite?Uint8Array.from(atob(result.sqlite),c=>c.charCodeAt(0)):JSON.stringify(result)],{type:result.sqlite?'application/vnd.sqlite3':'application/json'}))
+ link.download='Ledgerly-'+(d.day||today()+'-current')+(result.sqlite?'.sqlite':'.json')
  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000)
  }
  if(op=='password')return login()
@@ -251,7 +251,7 @@ function setupFactor(secret){
 }
 function adjust(){show('Expense approval',form('<p>Staff expenses at or above this amount require owner approval. Earlier dates always require approval.</p>'+input('Threshold (ZMW)','limit','number','required min=.01 step=.01 value="'+me.threshold/100+'"')));bind('limit')}
 function backupForm(){
- show('Export business data',form('<p>Store this unencrypted file securely. Passwords and sign-in keys are excluded.</p><label>Copy<select name=day>'+opts([['','Current records and audit trail'],...historyData.dates.map(x=>[x,x+' · Before first change'])],'')+'</select></label>'+currentPW(),'Download JSON'))
+ show('Export business data',form('<p>Store this unencrypted file securely. Passwords and sign-in keys are excluded.</p><label>Copy<select name=day>'+opts([['','Current records and audit trail'],...historyData.dates.map(x=>[x,x+' · Before first change'])],'')+'</select></label><label>Format<select name=format><option value=json>JSON archive</option><option value=sqlite>Restore to offline database</option></select></label><p>An offline copy leaves live data unchanged. Set LEDGER_DB to the downloaded SQLite file and run python server.py init to set a new local password.</p>'+currentPW(),'Download'))
  bind('backup')
 }
 let historyData
@@ -352,7 +352,7 @@ function reports(){
  html+=(['Cashier','Viewer','Accountant'].includes(me.role)?'':'<div class="controls row filters">'+action('Receive stock · '+esc(b.name),'receive('+b.id+')')+'</div>')+reportTable((ph?'Medicine':'Parts')+' stock · '+b.name,['Product',ph?'Batch':'Part no.','Sold','Remaining',ph?'Expiry':'Model','Alert'],products)
  }
  let invoices=rows(9).filter(x=>x.invoice&&inRange(x))
- if(invoices.length)html+=reportTable('Invoices issued · current status',['Business','Number','Customer','Due','Status','Total','Outstanding'],invoices.map(x=>[biz(x.b).name,'#'+x.id,x.customer,x.due,x.status,x.amount,x.status=='Open'?x.amount:0]),[5,6])
+ if(invoices.length)html+=reportTable('Invoices issued · current status',['Business','Number','Customer','Due','Status','Total','Outstanding'],invoices.map(x=>[biz(x.b).name,'#'+x.id,x.customer,x.due,x.status,x.amount,x.status=='Open'?outstanding(x):0]),[5,6])
  html+=reportTable('Stock receipts',['Business','Day','Product','Reference','Units','Staff'],stock.map(x=>[biz(x.b).name,x.date,x.name,x.detail,x.qty,x.author]),[],me.b?[]:stock.map(x=>action('Delete','removeEntry('+x.id+','+x.b+')','link')))
  html+=reportTable('Transactions',['Day','Business','Description','Method','Staff','Type','ZMW'],tx.map(x=>[x.date,biz(x.b).name,x.name,x.payment||'Unknown',x.author,x.type,x.amount]),[6])
  return '<div id=reports>'+html+'</div>'

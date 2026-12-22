@@ -22,7 +22,7 @@ const btn=(n,fn)=>action(n,fn,'link')
 function savePanel(title,body,op,details={},label='Save'){
  show(title,form(body,label))
  shopSubmit(op,{b:scope,...details},d=>{
-  for(let key of ['amount','salary','bonus','deductions','net'])if(key in d)d[key]=Math.round(+d[key]*100)
+  for(let key of ['amount','cost','salary','bonus','deductions','net'])if(key in d)d[key]=Math.round(+d[key]*100)
   if('units' in d)d.units=+d.units
   return d
  })
@@ -78,21 +78,48 @@ function payslip(id){
  let x=rows(12).find(t=>t.id==id)
  show('Payslip','<div id=slip><h2>'+esc(biz(x.b).name)+'</h2><p>'+esc(x.full)+' · '+x.month+'</p>'+[['Base',x.salary],['Bonus',x.bonus],['Deductions',x.deductions],['Advances',x.advances],['Net paid',x.amount]].map(([n,v])=>item(n,money(v))).join('')+'<p>'+x.date+' · '+esc(x.channel)+'</p></div>'+action('Print / PDF','printSlip()','primary'))
 }
-const workKinds={'Pharmacy':['Batch check','Stock count','Supplier','Purchase order','Delivery'],'Auto spares':['Quotation','Purchase order','Supplier','Delivery','Stock count'],'Bus transport':['Vehicle','Route','Driver assignment','Maintenance','Ticket','Service'],'General':['Service','Quotation','Purchase order','Delivery','Supplier']}
+const workKinds={'Pharmacy':['Batch check','Prescription check','Stock count','Supplier','Purchase order','Delivery'],'Auto spares':['Compatibility','Warranty','Return','Quotation','Purchase order','Supplier','Delivery','Stock count'],'Bus transport':['Trip result','Vehicle','Route','Driver assignment','Maintenance','Ticket','Service'],'General':['Service','Quotation','Purchase order','Delivery','Supplier']}
 function workPage(){
- let kind=biz(scope).note
- return box(kind+' operations',workKinds[kind].map(k=>{
-  let a=rows(13).filter(t=>t.kind==k)
+ const kind=biz(scope).note,work=rows(13)
+ let extra=''
+ if(kind==='Pharmacy'){
+  const batches=products().filter(x=>x.onHand>0&&x.expiry).sort((a,b)=>a.expiry.localeCompare(b.expiry))
+  extra=box('Batches by expiry',batches.map(x=>item(x.name+' · '+x.detail,(x.expiry<today()?'Expired · ':'Expires ')+x.expiry+' · '+x.free+' available · '+x.held+' reserved')).join('')||emptyMsg)
+ }
+ if(kind==='Bus transport'){
+  const trips=work.filter(x=>x.kind==='Trip result'&&x.due.slice(0,7)===today().slice(0,7))
+  extra=box('Trip results · '+today().slice(0,7),'<p>From trip records only. Record actual payments in Transactions.</p>'+['name','ref'].map(key=>'<h3>'+(key==='name'?'Routes':'Drivers')+'</h3>'+(group(trips,x=>x[key]).map(([name,a])=>item(name,a.length+' trips · '+sumBy(a,x=>x.units)+' passengers · Net '+money(sumBy(a,x=>x.amount-x.cost)))).join('')||emptyMsg)).join(''))
+ }
+ return branchSettings()+box(kind+' operations',workKinds[kind].map(k=>{
+  let a=work.filter(t=>t.kind==k)
   return item(k,a.filter(x=>!x.finished).length+' open',me.role=='Viewer'?'':btn('+ Add',"workForm('"+k+"')"))
- }).join(''))+box('Work register',rows(13).map(t=>item(t.kind+' #'+t.id+' · '+t.name,[t.ref,t.finished?'Completed '+t.finished:'Due '+t.due,t.units?t.units+' units':'',t.amount?money(t.amount):'',t.note,t.author].filter(Boolean).join(' · '),btn('View','workDetail('+t.id+')'))).join('')||emptyMsg)
+ }).join(''))+box('Work register','<input type=search aria-label="Search work" placeholder="Search records and references" oninput="filterWork(this.value)"><div id=workRows>'+ (work.map(t=>item(t.kind+' #'+t.id+' · '+t.name,workText(t),btn('View','workDetail('+t.id+')'))).join('')||emptyMsg)+'</div>')+extra
+}
+function filterWork(term){
+ for(const row of document.querySelectorAll('#workRows article'))row.style.display=row.textContent.toLowerCase().includes(term.trim().toLowerCase())?'':'none'
+}
+function workText(t){
+ return [t.ref,t.due,t.departure,t.departure?'Seat '+t.units:t.units?t.units+(t.kind==='Trip result'?' passengers':' units'):'',
+ t.amount?money(t.amount):'',t.cost!=null?'Costs '+money(t.cost)+' · Net '+money(t.amount-t.cost):'',t.note,t.author,
+ t.finished?(t.departure?'Released ':'Completed ')+t.finished:''].filter(Boolean).join(' · ')
 }
 function workForm(k){
- let bus=biz(scope).note=='Bus transport'
- savePanel(k,txtBox('name',bus?'Route, vehicle or task':'Item, supplier or customer','',true)+txtBox('ref',bus?'Registration or driver':'Reference or batch')+input('Due or travel date','due','date','required value="'+today()+'"')+input(bus?'Passengers or odometer':'Units','units','number','min=0 required value=0')+numBox('amount','Reference amount')+txtBox('note','Details')+'<p>Planning record only. Use checkout, stock receipts or transactions for actual movements. Do not enter patient details.</p>','work',{kind:k})
+ let bus=biz(scope).note=='Bus transport',seat=k==='Ticket',trip=k==='Trip result',rx=k==='Prescription check'
+ let labels={
+  Ticket:['Route','Bus registration','Seat number','Fare','Passenger reference'],
+  'Trip result':['Route','Driver reference','Passengers','Fares collected','Bus registration'],
+  Compatibility:['Part name','Part number','Units','Price','Make, model, year and engine'],
+  Warranty:['Part name','Receipt number','Units','Covered amount','Warranty terms'],
+  Return:['Part name','Receipt number','Units','Return value','Reason and resolution'],
+  'Prescription check':['Review task','Non-identifying reference','Units','Reference amount','Workflow status only']
+ }[k]||[bus?'Route, vehicle or task':'Item, supplier or customer',bus?'Registration or driver':'Reference or batch',bus?'Passengers or odometer':'Units','Reference amount','Details']
+ savePanel(k,txtBox('name',labels[0],'',true)+txtBox('ref',labels[1])+input(trip?'Trip date':k==='Warranty'?'Warranty expiry':'Due or travel date','due','date','required value="'+today()+'"')+
+ (seat?input('Departure (Zambia time)','departure','time','required'):'')+input(labels[2],'units','number',seat?'required min=1 max=999':'min=0 required value=0')+numBox('amount',labels[3])+(trip?numBox('cost','Total trip costs'):'')+txtBox('note',labels[4],'',seat||k==='Compatibility')+
+ '<p>Record money and stock separately. Do not enter patient details.'+(rx?' Keep prescriptions and clinical decisions in your pharmacy system.':'')+'</p>','work',{kind:k})
 }
 function workDetail(id){
  let x=rows(13).find(t=>t.id===id)
- show(x.kind+' #'+x.id,'<div id=slip><h2>'+esc(biz(x.b).name)+'</h2>'+item(x.kind+' #'+id,x.due)+item(x.name,x.ref)+item(money(x.amount),x.units+' units · '+x.note)+'</div>'+action('Print / PDF','printSlip()')+(x.finished||me.role=='Viewer'?'':action('Mark complete',"change('finish',{b:"+scope+",id:"+id+"})",'primary')))
+ show(x.kind+' #'+x.id,'<div id=slip><h2>'+esc(biz(x.b).name)+'</h2>'+item(x.kind+' #'+id,x.name)+item(workText(x),x.departure?'Seat reservation only. Keep payment receipt separately.':'')+'</div>'+action('Print / PDF','printSlip()')+(x.finished||me.role=='Viewer'?'':action(x.departure?'Release seat':'Mark complete',(x.departure?"if(confirm('Release this seat for another passenger?'))":'')+"change('finish',{b:"+scope+",id:"+id+"})",'primary')))
 }
 function financeForm(){
  let kinds=['Supplier bill','Statement balance','Inventory value','Tax provision']
@@ -147,7 +174,7 @@ function alerts(){
  let add=(x,msg,p)=>list.push({b:x.b,msg,p})
  for(let x of rows(7))add(x,'Approval needed · '+x.name,0)
  for(let x of rows(5))if(x.status=='Pending')add(x,x.date+' · Review closing · '+variance(x.variance),5)
- for(let x of rows(9))if(x.status=='Open'&&x.due<=today())add(x,'Invoice #'+x.id+' due · '+money(x.amount),8)
+ for(let x of rows(9))if(x.status=='Open'&&x.due<=today())add(x,'Invoice #'+x.id+' due · '+money(outstanding(x)),8)
  for(let x of rows(13))if(!x.finished&&x.due<=move(today(),7))add(x,x.kind+' · '+x.name+' · '+x.due,10)
  for(let x of rows(14))if(x.kind=='Supplier bill'&&!x.finished&&x.due<=move(today(),7))add(x,'Supplier due · '+x.name+' · '+x.due,11)
  for(let x of rows(3))if(!x.done&&x.date<=today())add(x,'Task due · '+x.name,3)
@@ -190,12 +217,12 @@ function insightResults(){
  ['bus fuel diesel cost vehicle',fuel.length?fuel[0][0]+' has the highest recorded fuel cost at '+money(fuel[0][1]):'No fuel expenses recorded.'],
  ['restock stock reorder low products',alerts().filter(x=>x.msg.startsWith('Low stock')).map(x=>biz(x.b).name+' · '+x.msg).join(' / ')||'No low-stock alerts.'],
  ['forecast estimate predict next week',forecast],
- ['debts invoice owed unpaid outstanding',money(sumBy(rows(9).filter(x=>x.status=='Open'),x=>x.amount))+' outstanding across all dates.']
+ ['debts invoice owed unpaid outstanding',money(sumBy(rows(9).filter(x=>x.status=='Open'),outstanding))+' outstanding across all dates.']
  ]}
 }
 function insights(){
  let {performance,answers}=insightResults()
- return box('Ask about your business','<p>Local report lookup · this month unless indicated</p><div class="row query"><input id=question placeholder="Which business earns the most profit?" onkeydown="if(event.key===\'Enter\')answerQuestion()">'+action('Ask','answerQuestion()','primary')+'</div><p id=answer role=status></p>')+
+ return branchReport()+box('Ask about your business','<p>Local report lookup · this month unless indicated</p><div class="row query"><input id=question placeholder="Which business earns the most profit?" onkeydown="if(event.key===\'Enter\')answerQuestion()">'+action('Ask','answerQuestion()','primary')+'</div><p id=answer role=status></p>')+
  box('Sales targets · '+today().slice(0,7),performance.map(x=>item(x.name,money(x.r)+' sales · '+(x.g?Math.round(100*x.r/x.g)+'% of '+money(x.g):'No target'))).join(''),admin()&&scope?btn('Set target','setGoal()'):'')+
  (window.LanguageModel?box('On-device AI','<p>Uses summary figures on this device. Check suggestions against your records.</p>'+btn('Summarize','localBrief()')+'<p id=brief role=status></p>'):'')+
  box('Weekly sales outlook','<p>'+esc(answers[5][1])+'</p>')+
@@ -279,3 +306,35 @@ async function sendQueued(i=-1){
 }
 window.addEventListener('online',()=>sendQueued())
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/worker.js').catch(()=>{})
+const brand=b=>(db[16]||[]).find(x=>x.b===b)||{}
+function branchSettings(){
+ if(!admin())return ''
+ let t=brand(scope)
+ return box('Branch & receipts',item(t.group||'Independent business',t.contact||'Set the contact line and receipt footer',btn('Customize','editBranch()')))
+}
+function editBranch(){
+ let t=brand(scope)
+ savePanel('Branch & receipts','<p>Create each branch as a separate business. Use the same group name for combined monthly results in Insights. Staff access remains separate.</p>'+txtBox('group','Business group',t.group)+txtBox('contact','Address or phone',t.contact)+txtBox('footer','Receipt footer',t.footer)+selectBox('loyalty','Loyalty stamps',['Off','On'],t.loyalty?'On':'Off')+'<p>One stamp per paid document with an exact customer reference, including past sales. Ten stamps per reward at this branch.</p>','branding')
+}
+function branchReport(){
+ if(scope||!admin())return ''
+ let branches=rows(1).filter(b=>brand(b.id).group)
+ if(!branches.length)return ''
+ let a=rows(2).filter(x=>x.date.startsWith(today().slice(0,7)))
+ return box('Business groups · '+today().slice(0,7),group(branches,b=>brand(b.id).group).map(([name,list])=>{
+  let [r,e,p]=totals(a.filter(x=>list.some(b=>b.id===x.b)))
+  return item(name,list.length+' branches · Sales '+money(r)+' · Expenses '+money(e)+' · Before payroll and tax '+money(p))
+ }).join(''))
+}
+function loyaltyPanel(){
+ if(!admin()||!brand(scope).loyalty)return ''
+ const redeemed=rows(17)
+ return box('Branch rewards',group(rows(9).filter(x=>x.customer&&x.status==='Paid'),x=>x.customer).map(([name,list])=>{
+  let n=list.length-sumBy(redeemed.filter(x=>x.customer===name),x=>x.units)
+  return item(name,n+' stamps',n>=10?btn('Redeem 10','rewardForm('+list[0].id+','+n+')'):'')
+ }).join('')||emptyMsg)+box('Rewards issued',redeemed.map(x=>item(x.customer,x.date+' · '+x.note)).join('')||emptyMsg)
+}
+function rewardForm(id,expected){
+ let customer=rows(9).find(x=>x.id===id).customer
+ savePanel('Redeem 10 stamps',item(customer,'Verify the customer reference before issuing the reward. Record stock separately.')+txtBox('note','Reward issued','',true),'reward',{expected,customer})
+}

@@ -7,9 +7,9 @@ from retail import require
 ROLES = ('Staff','Manager','Cashier','Accountant','Viewer')
 MOBILE = ('MTN MoMo','Airtel Money','Zamtel Money')
 CHANNELS = ('Cash','Bank','Mobile money','Card',*MOBILE)
-ACTIONS = ('profile','shift','punch','advance','payroll','work','finish','finance','settle','goal')
+ACTIONS = ('profile','shift','punch','advance','payroll','work','finish','finance','settle','goal','branding','reward')
 KINDS = ('Purchase order','Quotation','Delivery','Batch check','Vehicle','Maintenance',
-         'Driver assignment','Route','Ticket','Stock count','Supplier','Service')
+         'Driver assignment','Route','Ticket','Stock count','Supplier','Service','Compatibility','Warranty','Return','Trip result','Prescription check')
 FINANCE = ('Supplier bill','Capital','Withdrawal','Asset purchase','Loan received',
            'Loan repayment','Tax provision','Tax paid','Statement balance','Inventory value')
 
@@ -27,7 +27,7 @@ def get_role(q,b,uid):
 def allowed(role,op,d):
     if role=='Owner':return
     if op in ('punch','state','logout','security','activate','password'):return
-    if op in ('profile','shift','advance','payroll','goal'):abort(403)
+    if op in ('profile','shift','advance','payroll','goal','branding','reward'):abort(403)
     if role=='Viewer':abort(403)
     if role=='Cashier' and op not in ('checkout','collect','close','done'):abort(403)
     if role=='Accountant' and op in ('checkout','collect','restock','stock','work','finish'):abort(403)
@@ -128,6 +128,24 @@ def handle(q,b,uid,role,op,d,now,unlocked,log):
         obj=dict(date=today,kind=kind,name=value('name'),note=value('note',False),amount=number('amount'),due=day('due'))
         if op=='work':
             obj.update(ref=value('ref',False),units=number('units'))
+            if kind=='Ticket':
+                vehicle=''.join(obj['ref'].upper().split())
+                seat=number('units',1)
+                departure=value('departure')
+                from datetime import time
+                try:departure=time.fromisoformat(departure).strftime('%H:%M')
+                except ValueError:abort(422,description='Enter a departure time')
+                require(vehicle and seat<=999 and obj['due']>=today,'Check bus registration, seat and date.')
+                obj.update(ref=vehicle,departure=departure)
+                for ticket in records(q,b,13):
+                    if ticket.get('kind')!='Ticket' or ticket.get('finished'):continue
+                    require(any(ticket.get(field)!=obj[field] for field in ('due','departure','ref','units')),
+                            'This seat is already booked on that departure.')
+            if kind in ('Compatibility','Warranty','Return','Prescription check'):
+                require(obj['ref'],'Reference required.')
+            if kind=='Trip result':
+                obj['cost']=number('cost')
+                require(obj['ref'],'Driver reference required.')
             return save(13,obj)
         require(role=='Owner' or kind in ('Statement balance','Inventory value','Supplier bill','Tax provision'),'Owner access required')
         unlocked(today)
@@ -150,6 +168,17 @@ def handle(q,b,uid,role,op,d,now,unlocked,log):
             obj['transaction']=save(2,expense)['id']
         obj['finished']=today
         return save(k,obj,rid)
+    if op=='branding':
+        previous=find(16)
+        return save(16,dict(group=value('group',False),contact=value('contact',False),
+                            footer=value('footer',False),loyalty=value('loyalty')=='On'),previous and previous['id'])
+    if op=='reward':
+        require((find(16) or {}).get('loyalty'),'Enable rewards first.')
+        customer=value('customer')
+        earned=sum(x.get('customer')==customer and x['status']=='Paid' for x in records(q,b,9))
+        spent=sum(x['units'] for x in records(q,b,17) if x['customer']==customer)
+        require(earned-spent>=10 and number('expected')==earned-spent,'Check current stamps.')
+        return save(17,dict(customer=customer,units=10,date=today,note=value('note')))
     if op=='goal':
         m=period()
         old=find(15,month=m)

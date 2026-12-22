@@ -45,3 +45,23 @@ api(staff,'checkout',403,b=1)
 api(staff,'product',403,b=1)
 api(staff,'close',403,b=1)
 print('Management checks passed')
+api(owner,'business',name='Buses',note='Bus transport')
+ticket=dict(b=3,kind='Ticket',name='Lusaka',due=today,ref='ABC 123',units=1,departure='08:30')
+seat=api(owner,'work',**ticket)['id']
+api(owner,'work',422,**dict(ticket,ref='abc123'))
+api(owner,'work',**dict(ticket,departure='09:30'))
+api(owner,'finish',b=3,id=seat)
+api(owner,'work',**ticket)
+api(owner,'work',b=3,kind='Trip result',name='Lusaka',ref='Driver',amount=60000,cost=20000,due=today)
+print('Seat checks passed')
+api(staff,'branding',403,b=1,loyalty='On')
+api(owner,'branding',b=3,group='Fleet',loyalty='On')
+assert not api(staff,'state')['db'][16]
+api(owner,'reward',422,b=3,customer='A',expected=10,note='Gift')
+pid=api(owner,'product',b=3,id=0,name='Ride',barcode='01',low=0,price=1000)['id']
+for n in range(10):
+    api(owner,'checkout',b=3,ref='ride'+str(n),customer='A',payment='Cash',lines=[dict(product=pid,price=1000,qty=1)])
+api(owner,'reward',b=3,customer='A',expected=10,note='Gift')
+api(owner,'reward',422,b=3,customer='A',expected=10,note='Gift')
+assert len(api(owner,'state')['db'][17])==1 and not api(staff,'state')['db'][17]
+print('Reward checks passed')
