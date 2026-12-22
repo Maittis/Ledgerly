@@ -91,9 +91,11 @@ def handle(q,b,uid,owner,op,d,today,unlocked,log):
         log('Stock received',b,record=rid,details=data)
         return {'id':rid}
     if op=='checkout':
+        if d.get('actor',uid)!=uid:abort(403)
         ref=string('ref',True)
         for row in q('select id,data from records where b=? and k=9 and u=?',(b,uid)):
             if json.loads(row['data'])['ref']==ref:return {'id':row['id']}
+        require(d.get('offlineDay',today)==today,'Prior-day draft. Check receipts before manually reconciling.')
         cart=d.get('lines')
         require(isinstance(cart,list) and 1<=len(cart)<=80,'Add 1 to 80 items.')
         lines=[]
@@ -145,7 +147,7 @@ def handle(q,b,uid,owner,op,d,today,unlocked,log):
             p=products[line['product']]
             require(not p['tracked'] or p['available']>=0,'Resolve the stock shortage before collecting payment.')
     payment=string('payment',True)
-    require(payment in ('Cash','Mobile money','Bank','Card'),'Choose a payment method.')
+    require(payment in ('Cash','Mobile money','Bank','Card','MTN MoMo','Airtel Money','Zamtel Money'),'Choose a payment method.')
     tender=number('tender') if payment=='Cash' and d.get('tender') is not None else doc['amount']
     require(tender>=doc['amount'],'Cash received is below the total.')
     doc.update(status='Paid',paid=today,payment=payment,tender=tender,transactions=[],cashier=uid)

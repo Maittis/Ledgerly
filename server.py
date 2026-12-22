@@ -5,7 +5,7 @@ from pathlib import Path
 from flask import Flask, request, g, abort, send_file
 from werkzeug.security import generate_password_hash, check_password_hash
 from waitress import serve
-import controls, pyotp, retail
+import controls, pyotp, retail, management
 
 app=Flask(__name__,static_folder='assets')
 app.config['MAX_CONTENT_LENGTH']=16384
@@ -48,6 +48,9 @@ c.close()
 @app.errorhandler(422)
 def invalid(error):
     return {'message':error.description if error.description!=type(error).description else 'Check opening cash and explain any difference.'},422
+
+@app.get('/worker.js')
+def worker():return send_file(base/'assets'/'worker.js')
 
 @app.get('/healthz')
 def health():
@@ -180,11 +183,15 @@ def api(op):
             q('update users set pw=? where id=?',(password(),u['id']))
             q('delete from sessions where u=?',(u['id'],))
             return {}
+        role=management.get_role(q,b,uid)
+        management.allowed(role,op,d)
         if op=='state':
             db=[[],[dict(x) for x in q('select * from businesses where ? is null or id=?',(b,b))],[],[],[],[],[],[],[],[]]
+            db.extend([] for _ in range(6))
             for x in q('select r.*,users.name author from records r join users on users.id=r.u where ? is null or r.b=? order by r.id desc',(b,b)):
+                if not management.visible(role,uid,x['k'],json.loads(x['data'])):continue
                 db[x['k']].append(dict(json.loads(x['data']),id=x['id'],b=x['b'],author=x['author'],created=x['created']))
-            return dict(db=db,threshold=threshold,mfa=enabled,name=u['name'],b=b,staff=[] if b else [dict(x) for x in q('select id,name,b,active from users where b is not null')])
+            return dict(db=db,uid=uid,role=role,threshold=threshold,mfa=enabled,name=u['name'],b=b,staff=[] if b else [dict(x) for x in q('select id,name,b,active from users where b is not null')])
         controls.snapshot(q,clock()[:10])
         if op in ('business','staff','toggle','void') and b:abort(403)
         if op=='business':
@@ -201,8 +208,10 @@ def api(op):
         def unlocked(day):
             x=closing(day)
             if x and json.loads(x['data'])['status']!='Returned':abort(423)
+        if op in management.ACTIONS:
+            return management.handle(q,target,uid,role,op,d,clock(),unlocked,log)
         if op in ('product','restock','checkout','collect','cancel'):
-            return retail.handle(q,target,uid,b is None,op,d,clock()[:10],unlocked,log)
+            return retail.handle(q,target,uid,b is None or (role=='Manager' and op=='product'),op,d,clock()[:10],unlocked,log)
         if op=='decide':
             row=q('select * from records where id=? and b=? and k=7',(d.get('id'),target)).fetchone()
             if not row:abort(409)
@@ -271,7 +280,7 @@ def api(op):
                 unlocked(data['date'])
                 data.update({key:str(d.get(key,''))[:100] for key in ['detail','other','payment','category']})
                 data.update(amount=d['amount'],type=d['type'])
-                if data['date']>clock()[:10] or data['payment'] not in ['Cash','Mobile money','Card','Bank','Credit']:abort(400)
+                if data['date']>clock()[:10] or data['payment'] not in [*management.CHANNELS,'Credit']:abort(400)
                 if b and (data['date']<clock()[:10] or (data['type']=='Expense' and data['amount']>=threshold)):
                     k=7
             if k==2 and data['type']=='Revenue':retail.check_movement(q,target,data,data['qty'])
@@ -289,7 +298,7 @@ def api(op):
             elif op=='void' and x['k'] in (2,3,4,6):
                 if x['k'] in (2,6):unlocked(json.loads(x['data'])['date'])
                 old=json.loads(x['data'])
-                if old.get('sale'):abort(409)
+                if old.get('sale') or old.get('bill'):abort(409)
                 if x['k']==6:retail.check_movement(q,target,old,old['qty'])
                 log('Record removed',target,record=x['id'],originalUser=x['u'],kind=x['k'],reason=field('reason'),details=json.loads(x['data']) if x['k'] in (2,6) else {})
                 q('delete from records where id=?',(x['id'],))

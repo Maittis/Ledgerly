@@ -6,18 +6,18 @@ function resetShop(){
 }
 function retailHeader(){
  if(!scope||!db[1].length)return ''
- if(page===6)return action('Sell','go(7)')+(me.b?'':action('+ Product','productForm()','primary'))
+ if(page===6)return (canSee(7)?action('Sell','go(7)'):'')+(me.b&&me.role!='Manager'?'':action('+ Product','productForm()','primary'))
  return page===7?action('Inventory','go(6)'):action('+ New sale','go(7)','primary')
 }
-function products(){
+function products(business=scope){
  let map=new Map()
  const key=x=>JSON.stringify([x.name.trim().toLowerCase(),(x.detail||'').trim().toLowerCase()])
- for(let p of rows(8))map.set(key(p),{...p,onHand:0,held:0})
- for(let r of [...rows(6),...rows(2).filter(x=>x.type=='Revenue')]){
+ for(let p of db[8].filter(t=>t.b===business))map.set(key(p),{...p,onHand:0,held:0})
+ for(let r of [...db[6],...db[2].filter(x=>x.type=='Revenue')].filter(t=>t.b===business)){
   let p=map.get(key(r))
   if(p)p.onHand+=r.type?-(r.qty||0):r.qty
  }
- for(let r of rows(9))if(r.status=='Open')for(let l of r.lines){
+ for(let r of db[9])if(r.b===business&&r.status=='Open')for(let l of r.lines){
   let p=map.get(key(l));if(p)p.held+=l.qty
  }
  return [...map.values()].map(p=>({...p,free:p.onHand-p.held,expired:p.expiry&&p.expiry<today()}))
@@ -36,7 +36,7 @@ function catalogList(a){
  return a.filter(x=>[x.name,x.barcode,x.detail,x.other].join(' ').toLowerCase().includes(q)).map(x=>{
  let note=!x.tracked?'Service':x.expired?'Expired':x.free<=0?'Out of stock':x.free<=x.low?'Low stock':'In stock'
  let details=[x.barcode,x.detail,x.other,x.expiry&&'Exp. '+x.expiry].filter(Boolean).map(esc).join(' · ')
- return `<article class=sku id="sku${x.id}"><div class="spread"><strong>${esc(x.name)}</strong><b>${money(x.price)}</b></div><p>${details}</p><div class="spread controls"><div><span class="pill ${x.tracked&&(x.expired||x.free<=x.low)?'red':''}">${note}</span>${x.tracked?'<small>'+x.onHand+' on hand · '+x.free+' available · '+x.held+' reserved</small>':''}</div><div class="row">${page===7?(x.expired||x.tracked&&x.free<1?'':action('+ Add','adjustQty('+x.id+',1)','primary')):(me.b?'':action('Edit','productForm('+x.id+')','link'))+(x.tracked?action('Receive','restock('+x.id+')'):'')}</div></div></article>`
+ return `<article class=sku id="sku${x.id}"><div class="spread"><strong>${esc(x.name)}</strong><b>${money(x.price)}</b></div><p>${details}</p><div class="spread controls"><div><span class="pill ${x.tracked&&(x.expired||x.free<=x.low)?'red':''}">${note}</span>${x.tracked?'<small>'+x.onHand+' on hand · '+x.free+' available · '+x.held+' reserved</small>':''}</div><div class="row">${page===7?(x.expired||x.tracked&&x.free<1?'':action('+ Add','adjustQty('+x.id+',1)','primary')):(me.b&&me.role!='Manager'?'':action('Edit','productForm('+x.id+')','link'))+(x.tracked&&['Owner','Manager','Staff'].includes(me.role)?action('Receive','restock('+x.id+')'):'')}</div></div></article>`
  }).join('')||'<p class=empty>No matches</p>'
 }
 function refreshList(){$('#items').innerHTML=catalogList(products())}
@@ -84,7 +84,9 @@ function shopSubmit(op,data,parse=d=>d){
   let d=parse(Object.fromEntries(new FormData(f)))
   save.disabled=true
   try{
-   let result=await api(op,{...data,...d})
+   let result
+   try{result=await api(op,{...data,...d})}
+   catch(err){if(op==='checkout'&&err instanceof TypeError&&queueSale({...data,...d}))return;throw err}
    if(op=='checkout')basket.clear()
    modal.close()
    await sync(true)
@@ -97,7 +99,7 @@ function checkout(id=0){
  let doc=id&&db[9].find(x=>x.id==id)
  let lines=doc?doc.lines:[...basket.values()].map(x=>({product:x.id,price:x.price,qty:x.qty}))
  let amount=lines.reduce((s,x)=>s+x.price*x.qty,0)
- let methods=['Cash','Mobile money','Card','Bank']
+ let methods=['Cash','Mobile money','MTN MoMo','Airtel Money','Zamtel Money','Card','Bank']
  if(!doc)methods.push('Invoice')
  show(doc?'Collect payment':'Checkout',form('<div class=value>'+money(amount)+'</div><label>Payment<select name=payment>'+opts(methods.map(x=>[x,x]))+'</select></label><div id=paymentFields></div>','Complete sale'))
  let f=$('dialog form')
@@ -111,7 +113,7 @@ function checkout(id=0){
   }
  }
  f.elements.payment.onchange=update;update()
- shopSubmit(doc?'collect':'checkout',doc?{b:scope,id}:{b:scope,lines,ref:crypto.randomUUID()},d=>({...d,tender:d.tender?Math.round(+d.tender*100):null}))
+ shopSubmit(doc?'collect':'checkout',doc?{b:scope,id}:{b:scope,lines,ref:crypto.randomUUID(),actor:me.uid,offlineDay:today()},d=>({...d,tender:d.tender?Math.round(+d.tender*100):null}))
 }
 function documents(){
  let docs=rows(9),due=docs.filter(x=>x.status=='Open')

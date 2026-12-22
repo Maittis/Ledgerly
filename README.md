@@ -84,3 +84,13 @@ Recovery refuses to overwrite a file. Reset staff passwords and configure authen
 6. Print or save the document as PDF from the browser. Only owners can cancel with a reason. Paid sales can only be reversed when the original payment day is unlocked. Cancellation reverses all linked lines and releases units. Handle actual refunds separately. These are ordinary commercial documents and do not implement ZRA Smart Invoice fiscalization.
 
 Run python check_shop.py and python check_controls.py from this directory for local regression checks. The signed-in interface requires the assets folder. The barcode reader bundles @zxing/browser 0.1.5 and @zxing/library with license notices in assets.
+
+## Running each business
+
+Select one business to manage its team, record shifts, set a monthly sales target or use its operations register. Assign roles in Team & pay. Existing staff keep their Staff access until changed. Viewer, Cashier, Manager and Accountant restrict actions. Business members can still see shared business data. Private pay records are for the owner and the individual employee.
+
+Enter advances, salary payments and deductions as records of payments already made. Check statutory deductions independently. Dashboard profit is before separate payroll and tax adjustments. Use Accounts for supplier bills, settlement, manual valuations and tax records. No money is transferred and no statutory returns or ZRA invoices are submitted. Industry registers track work manually.
+
+Alerts work while the app is open. Email and WhatsApp drafts share an alert count only and require manual sending. Insights provides local report search, a four-week trend with missing days counted as zero, and optional summaries on browsers with a ready built-in language model.
+
+Install through the browser over HTTPS. Sign-in requires a connection. An already-open till can save eligible sales without customer details on this device during an outage. Review unposted sales before closing. Reconnect with the same account today to retry, and confirm receipts before re-entering anything. Clearing browser data loses pending drafts. Use trusted devices.
