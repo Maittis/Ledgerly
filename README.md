@@ -1,0 +1,48 @@
+# Ledgerly Team • Zambia
+
+Open demo.html in a browser to explore sample data. The demo resets on refresh.
+Use one server for everyone. This edition starts with an empty database. Your offline file remains separate and does not sync or import automatically.
+
+## Start on a computer
+
+Install Python 3.11 or newer. Extract the ZIP to a private writable folder. Open a terminal there and run the following commands. On Windows you can substitute py for python.
+
+    python -m pip install -r requirements.txt
+    python server.py init
+    python server.py
+
+Choose a unique owner password of 12 to 128 characters during setup. Visit http://127.0.0.1:8080 on that computer and sign in as **owner**. Running init again resets that password and signs out the owner. Keep access to the computer restricted.
+
+## Connect other devices
+
+The default server accepts connections only on the host computer. For staff access, use one always-on host with persistent disk and HTTPS. For example, on a server with a domain you control pointing to it, install Caddy and use this Caddyfile with your own domain.
+
+    ledger.example.com {
+        reverse_proxy 127.0.0.1:8080
+    }
+
+Set HTTPS=1 in the Python service environment before starting it behind HTTPS. Run the server and Caddy as managed services. Allow HTTPS and any required certificate issuance traffic. Keep port 8080 private. A private network with a trusted HTTPS proxy also works. Use the resulting HTTPS address in each phone browser. Do not distribute database files or run separate copies. No hosting or domain is included.
+
+## Daily use
+
+1. As owner choose Add business. Pick Pharmacy, Auto spares, Bus transport or General.
+2. Under Staff access create a separate username and unique initial password for each person. Select their business carefully. Share credentials privately and have each person change their password. Disabling access invalidates sessions. Use separate browser profiles for different accounts on the same device.
+3. Staff choose Add new and Transaction. Enter the full ZMW total. For revenue enter quantities sold or passenger numbers to populate the operational count. Omitted quantities count as zero. Use one fare entry per trip when counting passengers. Expense quantities do not count.
+4. Staff can see all financial records, tasks and contacts within their assigned business. They can add entries and mark tasks complete. Only the owner can delete entries. Correct mistakes by deleting the incorrect entry and adding a replacement. Deletions are permanent.
+5. The owner can switch businesses or select All businesses. Latest entries shows the last six transactions across dates. Financial totals cover the selected calendar months including the current month. Transactions shows all dates. Visible dashboards check for updates every ten seconds while forms are closed. Sign out when finished.
+
+## Care and limits
+
+Run python server.py backup regularly. Secure the resulting SQLite file as it contains business data, password hashes and sessions. To restore, stop the service, preserve the existing ledger.sqlite, replace it with a trusted backup, clear the sessions table using SQLite and restart. Use encrypted storage and restrict backups to the owner.
+
+Designed for a small team. The app fetches all permitted records and uses one database. It does not provide dispensing, patient records, ticket issuance, payroll or statutory accounts. Do not enter identifiable patient information. Review access, security, backups and applicable requirements before using real financial or regulated data.
+
+## Reports and daily closing
+
+Back up your database before upgrading. Replace index.html and server.py together, retain ledger.sqlite and restart. Earlier transactions remain available. Historical free-text entries may lack structured stock, payment or trip details.
+
+Open Reports. Pick a day, a Monday–Sunday week, a calendar month or a custom range up to 366 days. Use the date picker for earlier periods. Prior sales use the preceding equal-length period or previous calendar month. An incomplete period compares against the full prior period. Profit means recorded revenue minus recorded expenses. Cash sales include only revenue explicitly marked Cash. Staff activity counts financial entries. Use Excel for a workbook or Print / PDF and choose Save as PDF in a compatible browser.
+
+For a pharmacy or parts shop, use Receive stock for opening quantities and deliveries. Record purchases separately as expenses. Match product names and batch or part numbers exactly when recording sales. Always enter quantities. Remaining units are cumulative through the report end date. Negative balances flag missing stock history. Expiry alerts cover the next 30 days from report end. Parts are ranked by units sold. For bus services enter one revenue transaction per trip, including registration and passenger count. Mark fuel purchases as Fuel expenses with matching registration.
+
+Submit one closing per business per day in Zambia time. Use Close day, count physical cash and add notes. The closing locks financial entries and receipts. Owners can approve pending reports or return a day for correction. Resubmission replaces the previous closing. Missing means a past day with a transaction or stock receipt but no submission. Late means submitted after that calendar day. Select Daily for a specific day without activity. No automatic closing or external notifications are configured.
