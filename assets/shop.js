@@ -1,8 +1,8 @@
 pages.push('Inventory','Point of sale','Invoices & receipts')
 symbols.push('package','shopping-cart','receipt')
-let basket=new Map(),shopId=0,searchText='',docFilter='All',camera,scanSession=0
+let basket=new Map(),shopId=0,searchText='',docQuery='',docFilter='All',camera,scanSession=0
 function resetShop(){
- $('#printing')?.remove();basket.clear();shopId=0;searchText='';docFilter='All';stopCamera()
+ $('#printing')?.remove();basket.clear();shopId=0;searchText='';docQuery='';docFilter='All';stopCamera()
 }
 function retailHeader(){
  if(!scope||!db[1].length)return ''
@@ -115,9 +115,44 @@ function checkout(id=0){
  f.elements.payment.onchange=update;update()
  shopSubmit(doc?'collect':'checkout',doc?{b:scope,id}:{b:scope,lines,ref:crypto.randomUUID(),actor:me.uid,offlineDay:today()},d=>({...d,tender:d.tender?Math.round(+d.tender*100):null}))
 }
+const ageBands=['Not yet due','Due today','1–30 days overdue','31–60 days overdue','61–90 days overdue','Over 90 days overdue']
+function ageBand(due,day){
+ const days=(Date.parse(day)-Date.parse(due))/86400000
+ return ageBands[days<0?0:days===0?1:days<=30?2:days<=60?3:days<=90?4:5]
+}
 function documents(){
- let docs=rows(9),due=docs.filter(x=>x.status=='Open')
- return `<section class="shop paper"><div class="spread controls"><h2>${due.length} unpaid · ${money(due.reduce((s,x)=>s+x.amount,0))}</h2><select aria-label="Payment status" onchange="docFilter=this.value;render()">${opts(['All','Open','Paid','Cancelled'].map(x=>[x,x]),docFilter)}</select></div>${docs.filter(x=>docFilter=='All'||x.status==docFilter).map(x=>`<article class=sku><div class=spread><strong>${x.invoice?'Invoice':'Receipt'} #${x.id} · ${esc(x.customer||'Walk-in')}</strong><b>${money(x.amount)}</b></div><p>${x.date} · ${esc(x.author)}${x.status=='Open'?' · Due '+x.due:''}</p><div class="spread controls"><span class="pill ${x.status=='Cancelled'||x.status=='Open'&&x.due<today()?'red':''}">${x.status=='Open'&&x.due<today()?'Overdue':x.status}</span>${action('View / print','printView('+x.id+')')}</div></article>`).join('')||'<p class=empty>No documents yet</p>'}</section>`
+ const filters=['All','Open','Overdue',...ageBands,'Paid','Cancelled']
+ return `<section class="shop paper">
+ <div class="docTools">
+ <input type="search" aria-label="Search documents" placeholder="Customer, # number or item" value="${esc(docQuery)}" oninput="docQuery=this.value;refreshDocs()">
+ <select aria-label="Payment status" onchange="docFilter=this.value;refreshDocs()">${opts(filters.map(x=>[x,x]),docFilter)}</select>
+ </div><div id="docResults">${docResults()}</div></section>`
+}
+function refreshDocs(){
+ $('#docResults').innerHTML=docResults()
+}
+function docResults(){
+ const day=today(),term=docQuery.trim().toLowerCase()
+ const docs=rows(9).filter(x=>{
+  if(docFilter==='Overdue'?(x.status!=='Open'||x.due>=day):
+   ageBands.includes(docFilter)?(x.status!=='Open'||ageBand(x.due,day)!==docFilter):
+   docFilter!=='All'&&x.status!==docFilter)return false
+  if(term.startsWith('#'))return String(x.id)===term.slice(1).trim()
+  return !term||[x.customer,x.id,...x.lines.flatMap(l=>[l.name,l.barcode])].some(v=>String(v??'').toLowerCase().includes(term))
+ })
+ const due=docs.filter(x=>x.status==='Open').sort((a,b)=>a.due.localeCompare(b.due))
+ const total=list=>money(list.reduce((s,x)=>s+x.amount,0))
+ const groups=ageBands.map(label=>{
+  const group=due.filter(x=>ageBand(x.due,day)===label)
+  return group.length?`<div class="spread controls"><span>${label} (${group.length})</span><b>${total(group)}</b></div>`:''
+ }).join('')
+ const ordered=[...due,...docs.filter(x=>x.status!=='Open')]
+ return `<p role="status">${docs.length} matching documents · ${due.length} unpaid · ${total(due)}</p>
+ ${groups?'<div class="aging">'+groups+'</div>':''}
+ ${ordered.map(x=>`<article class=sku>
+ <div class=spread><strong>${x.invoice?'Invoice':'Receipt'} #${x.id} · ${esc(x.customer||'Walk-in')}</strong><b>${money(x.amount)}</b></div>
+ <p>${x.date} · ${esc(x.author)}${x.status=='Open'?' · Due '+x.due:''}</p>
+ <div class="spread controls"><span class="pill ${x.status=='Cancelled'||x.status=='Open'&&x.due<day?'red':''}">${x.status=='Open'&&x.due<day?'Overdue':x.status}</span>${action('View / print','printView('+x.id+')')}</div></article>`).join('')||'<p class=empty>No matching documents</p>'}`
 }
 function printView(id){
  let x=db[9].find(t=>t.id==id)
